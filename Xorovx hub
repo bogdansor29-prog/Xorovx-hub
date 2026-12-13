@@ -1,0 +1,593 @@
+--[[
+    Xorovx hub
+    Функции: Speed Changer (до 400), Jump Boost (ускорение в прыжке, до 100), Auto Jump, экран загрузки
+    Тип: LocalScript (StarterPlayerScripts / StarterGui)
+    Работает на ПК и телефоне. RightShift или кнопка "X" - скрыть/показать.
+]]
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+if playerGui:FindFirstChild("XorovxHub") then
+	playerGui.XorovxHub:Destroy()
+end
+
+----------------------------------------------------------------
+-- Настройки
+----------------------------------------------------------------
+local State = {
+	SpeedEnabled = false,
+	SpeedValue = 50,
+	JumpEnabled = false,
+	JumpValue = 30,
+	AutoJump = false,
+}
+local MAX_SPEED = 400
+local DEFAULT_SPEED, DEFAULT_JUMP = 16, 50
+
+local BLACK = Color3.fromRGB(8, 8, 8)
+local DARK = Color3.fromRGB(18, 18, 18)
+local GRAY = Color3.fromRGB(40, 40, 40)
+local WHITE = Color3.fromRGB(240, 240, 240)
+
+----------------------------------------------------------------
+-- Помощники UI
+----------------------------------------------------------------
+local gradients = {} -- анимируемые градиенты
+
+local function corner(obj, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 8)
+	c.Parent = obj
+	return c
+end
+
+local function shimmer(obj, speed, rotation)
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(30, 30, 30)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
+	})
+	g.Rotation = rotation or 0
+	g.Parent = obj
+	table.insert(gradients, { g = g, speed = speed or 0.5 })
+	return g
+end
+
+local function label(parent, text, size, font, color, pos, sz, alignX)
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Text = text
+	l.TextSize = size
+	l.Font = font or Enum.Font.Code
+	l.TextColor3 = color or WHITE
+	l.Position = pos or UDim2.new()
+	l.Size = sz or UDim2.new(1, 0, 1, 0)
+	l.TextXAlignment = alignX or Enum.TextXAlignment.Left
+	l.Parent = parent
+	return l
+end
+
+----------------------------------------------------------------
+-- Основное окно
+----------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "XorovxHub"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(470, 290)
+main.Position = UDim2.new(0.5, -235, 0.5, -145)
+main.BackgroundColor3 = BLACK
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+corner(main, 12)
+
+-- переливающийся фон
+local bg = Instance.new("UIGradient")
+bg.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(45, 45, 45)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0)),
+})
+bg.Rotation = 30
+bg.Parent = main
+table.insert(gradients, { g = bg, speed = 0.25 })
+
+-- переливающаяся обводка
+local stroke = Instance.new("UIStroke")
+stroke.Thickness = 2
+stroke.Color = WHITE
+stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+stroke.Parent = main
+shimmer(stroke, 0.6, 45)
+
+-- верхняя панель (перетаскивание)
+local top = Instance.new("Frame")
+top.Size = UDim2.new(1, 0, 0, 36)
+top.BackgroundTransparency = 1
+top.Parent = main
+
+for i, c in ipairs({ Color3.fromRGB(255, 95, 86), Color3.fromRGB(255, 189, 46), Color3.fromRGB(39, 201, 63) }) do
+	local d = Instance.new("Frame")
+	d.Size = UDim2.fromOffset(12, 12)
+	d.Position = UDim2.new(0, 10 + (i - 1) * 18, 0, 12)
+	d.BackgroundColor3 = c
+	d.BorderSizePixel = 0
+	d.Parent = top
+	corner(d, 6)
+end
+
+local title = label(top, "Xorovx hub", 18, Enum.Font.Code, WHITE,
+	UDim2.new(0, 75, 0, 0), UDim2.new(0, 200, 1, 0))
+title.Font = Enum.Font.GothamBold
+shimmer(title, 0.8, 0)
+
+local ver = label(top, "v1.0", 12, Enum.Font.Code, Color3.fromRGB(150, 150, 150),
+	UDim2.new(1, -60, 0, 0), UDim2.new(0, 50, 1, 0), Enum.TextXAlignment.Right)
+
+-- перетаскивание
+do
+	local dragging, dragStart, startPos
+	top.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = i.Position
+			startPos = main.Position
+			i.Changed:Connect(function()
+				if i.UserInputState == Enum.UserInputState.End then dragging = false end
+			end)
+		end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local d = i.Position - dragStart
+			main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+end
+
+----------------------------------------------------------------
+-- Боковая панель + страницы
+----------------------------------------------------------------
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, 110, 1, -46)
+sidebar.Position = UDim2.new(0, 8, 0, 38)
+sidebar.BackgroundColor3 = DARK
+sidebar.BackgroundTransparency = 0.2
+sidebar.BorderSizePixel = 0
+sidebar.Parent = main
+corner(sidebar, 10)
+
+local sideLayout = Instance.new("UIListLayout")
+sideLayout.Padding = UDim.new(0, 6)
+sideLayout.Parent = sidebar
+local sidePad = Instance.new("UIPadding")
+sidePad.PaddingTop = UDim.new(0, 8)
+sidePad.PaddingLeft = UDim.new(0, 8)
+sidePad.PaddingRight = UDim.new(0, 8)
+sidePad.Parent = sidebar
+
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, -134, 1, -46)
+content.Position = UDim2.new(0, 126, 0, 38)
+content.BackgroundTransparency = 1
+content.Parent = main
+
+local pages, tabButtons = {}, {}
+
+local function newPage(name)
+	local p = Instance.new("ScrollingFrame")
+	p.Name = name
+	p.Size = UDim2.new(1, 0, 1, 0)
+	p.BackgroundTransparency = 1
+	p.BorderSizePixel = 0
+	p.ScrollBarThickness = 3
+	p.ScrollBarImageColor3 = WHITE
+	p.CanvasSize = UDim2.new()
+	p.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	p.Visible = false
+	p.Parent = content
+	local l = Instance.new("UIListLayout")
+	l.Padding = UDim.new(0, 8)
+	l.Parent = p
+	local pad = Instance.new("UIPadding")
+	pad.PaddingRight = UDim.new(0, 6)
+	pad.PaddingBottom = UDim.new(0, 6)
+	pad.Parent = p
+	pages[name] = p
+	return p
+end
+
+local function selectTab(name)
+	for n, p in pairs(pages) do p.Visible = (n == name) end
+	for n, b in pairs(tabButtons) do
+		TweenService:Create(b, TweenInfo.new(0.2), {
+			BackgroundTransparency = (n == name) and 0 or 1,
+			BackgroundColor3 = GRAY,
+		}):Play()
+	end
+end
+
+local function newTab(name, icon)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, 0, 0, 34)
+	b.BackgroundColor3 = GRAY
+	b.BackgroundTransparency = 1
+	b.Text = icon .. "  " .. name
+	b.TextColor3 = WHITE
+	b.TextSize = 14
+	b.Font = Enum.Font.Code
+	b.TextXAlignment = Enum.TextXAlignment.Left
+	b.AutoButtonColor = false
+	b.Parent = sidebar
+	corner(b, 8)
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 10)
+	pad.Parent = b
+	b.MouseButton1Click:Connect(function() selectTab(name) end)
+	tabButtons[name] = b
+end
+
+----------------------------------------------------------------
+-- Элементы: секция, переключатель, слайдер, кнопка
+----------------------------------------------------------------
+local function section(page, text)
+	local l = label(page, text, 15, Enum.Font.GothamBold, WHITE, nil, UDim2.new(1, 0, 0, 20))
+	shimmer(l, 0.7, 0)
+	return l
+end
+
+local function toggle(page, name, desc, default, callback)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 46)
+	row.BackgroundColor3 = DARK
+	row.BackgroundTransparency = 0.25
+	row.BorderSizePixel = 0
+	row.Parent = page
+	corner(row, 8)
+
+	label(row, name, 14, Enum.Font.GothamBold, WHITE, UDim2.new(0, 10, 0, 5), UDim2.new(1, -70, 0, 18))
+	label(row, desc, 11, Enum.Font.Code, Color3.fromRGB(160, 160, 160),
+		UDim2.new(0, 10, 0, 24), UDim2.new(1, -70, 0, 16))
+
+	local sw = Instance.new("TextButton")
+	sw.Size = UDim2.fromOffset(40, 20)
+	sw.Position = UDim2.new(1, -50, 0.5, -10)
+	sw.Text = ""
+	sw.AutoButtonColor = false
+	sw.BackgroundColor3 = GRAY
+	sw.Parent = row
+	corner(sw, 10)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.fromOffset(16, 16)
+	knob.Position = UDim2.new(0, 2, 0.5, -8)
+	knob.BackgroundColor3 = WHITE
+	knob.BorderSizePixel = 0
+	knob.Parent = sw
+	corner(knob, 8)
+
+	local on = default
+	local function render()
+		TweenService:Create(knob, TweenInfo.new(0.15), {
+			Position = on and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8),
+		}):Play()
+		TweenService:Create(sw, TweenInfo.new(0.15), {
+			BackgroundColor3 = on and Color3.fromRGB(220, 220, 220) or GRAY,
+		}):Play()
+		knob.BackgroundColor3 = on and BLACK or WHITE
+	end
+	render()
+
+	sw.MouseButton1Click:Connect(function()
+		on = not on
+		render()
+		callback(on)
+	end)
+	return function(v) on = v; render() end
+end
+
+local function slider(page, name, min, max, default, callback)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 52)
+	row.BackgroundColor3 = DARK
+	row.BackgroundTransparency = 0.25
+	row.BorderSizePixel = 0
+	row.Parent = page
+	corner(row, 8)
+
+	label(row, name, 14, Enum.Font.GothamBold, WHITE, UDim2.new(0, 10, 0, 5), UDim2.new(0.6, 0, 0, 18))
+	local valLbl = label(row, tostring(default), 14, Enum.Font.Code, WHITE,
+		UDim2.new(0.6, 0, 0, 5), UDim2.new(0.4, -10, 0, 18), Enum.TextXAlignment.Right)
+
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(1, -20, 0, 6)
+	bar.Position = UDim2.new(0, 10, 0, 34)
+	bar.BackgroundColor3 = GRAY
+	bar.BorderSizePixel = 0
+	bar.Parent = row
+	corner(bar, 3)
+
+	local fill = Instance.new("Frame")
+	fill.BackgroundColor3 = WHITE
+	fill.BorderSizePixel = 0
+	fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
+	fill.Parent = bar
+	corner(fill, 3)
+	shimmer(fill, 0.9, 0)
+
+	local knob = Instance.new("Frame")
+	knob.Size = UDim2.fromOffset(14, 14)
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.Position = UDim2.new(1, 0, 0.5, 0)
+	knob.BackgroundColor3 = WHITE
+	knob.BorderSizePixel = 0
+	knob.Parent = fill
+	corner(knob, 7)
+
+	local dragging = false
+	local function setFromX(x)
+		local rel = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+		local v = math.floor(min + (max - min) * rel + 0.5)
+		fill.Size = UDim2.new(rel, 0, 1, 0)
+		valLbl.Text = tostring(v)
+		callback(v)
+	end
+
+	bar.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			setFromX(i.Position.X)
+		end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			setFromX(i.Position.X)
+		end
+	end)
+	UIS.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+local function button(page, text, callback)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, 0, 0, 34)
+	b.BackgroundColor3 = GRAY
+	b.Text = text
+	b.TextColor3 = WHITE
+	b.TextSize = 14
+	b.Font = Enum.Font.GothamBold
+	b.AutoButtonColor = true
+	b.Parent = page
+	corner(b, 8)
+	b.MouseButton1Click:Connect(callback)
+	return b
+end
+
+----------------------------------------------------------------
+-- Вкладка Main
+----------------------------------------------------------------
+newTab("Main", "⌂")
+newTab("Misc", "⋮")
+
+local mainPage = newPage("Main")
+
+section(mainPage, "Speed")
+toggle(mainPage, "Speed Changer", "Изменение скорости бега", false, function(v)
+	State.SpeedEnabled = v
+end)
+slider(mainPage, "WalkSpeed", 16, MAX_SPEED, State.SpeedValue, function(v)
+	State.SpeedValue = math.clamp(v, 16, MAX_SPEED)
+end)
+
+section(mainPage, "Jump")
+toggle(mainPage, "Jump Boost", "Ускоряет тебя в воздухе", false, function(v)
+	State.JumpEnabled = v
+end)
+slider(mainPage, "Boost Speed", 1, 100, State.JumpValue, function(v)
+	State.JumpValue = math.clamp(v, 1, 100)
+end)
+toggle(mainPage, "Auto Jump", "Постоянно прыгает на земле", false, function(v)
+	State.AutoJump = v
+end)
+
+----------------------------------------------------------------
+-- Вкладка Misc
+----------------------------------------------------------------
+local miscPage = newPage("Misc")
+section(miscPage, "Misc")
+
+button(miscPage, "Сбросить значения", function()
+	State.SpeedEnabled, State.JumpEnabled, State.AutoJump = false, false, false
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = DEFAULT_SPEED
+	end
+end)
+
+label(miscPage, "RightShift - скрыть/показать меню", 12, Enum.Font.Code,
+	Color3.fromRGB(160, 160, 160), nil, UDim2.new(1, 0, 0, 20))
+
+button(miscPage, "Закрыть Xorovx hub", function()
+	State.SpeedEnabled, State.JumpEnabled, State.AutoJump = false, false, false
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = DEFAULT_SPEED
+	end
+	gui:Destroy()
+end)
+
+selectTab("Main")
+
+----------------------------------------------------------------
+-- Кнопка скрытия (для телефона) + RightShift
+----------------------------------------------------------------
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.fromOffset(40, 40)
+toggleBtn.Position = UDim2.new(0, 10, 0.5, -20)
+toggleBtn.BackgroundColor3 = BLACK
+toggleBtn.Text = "X"
+toggleBtn.TextColor3 = WHITE
+toggleBtn.TextSize = 20
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.Parent = gui
+corner(toggleBtn, 20)
+local tbStroke = Instance.new("UIStroke")
+tbStroke.Thickness = 2
+tbStroke.Color = WHITE
+tbStroke.Parent = toggleBtn
+shimmer(tbStroke, 0.7, 0)
+
+toggleBtn.MouseButton1Click:Connect(function() main.Visible = not main.Visible end)
+UIS.InputBegan:Connect(function(i, gp)
+	if not gp and i.KeyCode == Enum.KeyCode.RightShift then
+		main.Visible = not main.Visible
+	end
+end)
+
+----------------------------------------------------------------
+-- Анимация переливания
+----------------------------------------------------------------
+RunService.RenderStepped:Connect(function()
+	local t = tick()
+	for _, item in ipairs(gradients) do
+		if item.g.Parent then
+			item.g.Offset = Vector2.new(((t * item.speed) % 2) - 1, 0)
+		end
+	end
+end)
+
+----------------------------------------------------------------
+-- Логика функций
+----------------------------------------------------------------
+local wasSpeed = false
+local lastJump = 0
+
+RunService.Heartbeat:Connect(function()
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not hum or not root or hum.Health <= 0 then return end
+
+	local st = hum:GetState()
+	local inAir = hum.FloorMaterial == Enum.Material.Air
+		and st ~= Enum.HumanoidStateType.Climbing
+		and st ~= Enum.HumanoidStateType.Swimming
+
+	-- Speed Changer (лимит 400)
+	if State.SpeedEnabled then
+		hum.WalkSpeed = math.clamp(State.SpeedValue, 16, MAX_SPEED)
+		wasSpeed = true
+	elseif wasSpeed then
+		hum.WalkSpeed = DEFAULT_SPEED
+		wasSpeed = false
+	end
+
+	-- Auto Jump: прыгает каждый раз, как только коснулся земли
+	if State.AutoJump and not inAir and not hum.Sit and (tick() - lastJump) > 0.1 then
+		lastJump = tick()
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		hum.Jump = true
+	end
+
+	-- Jump Boost: ускорение в воздухе (скорость + буст, лимит буста 100)
+	if State.JumpEnabled and inAir and hum.MoveDirection.Magnitude > 0 then
+		local dir = hum.MoveDirection.Unit
+		local speed = hum.WalkSpeed + math.clamp(State.JumpValue, 1, 100)
+		local v = root.AssemblyLinearVelocity
+		root.AssemblyLinearVelocity = Vector3.new(dir.X * speed, v.Y, dir.Z * speed)
+	end
+end)
+
+----------------------------------------------------------------
+-- Экран загрузки
+----------------------------------------------------------------
+main.Visible = false
+toggleBtn.Visible = false
+
+local card = Instance.new("CanvasGroup")
+card.Size = UDim2.fromOffset(330, 160)
+card.Position = UDim2.new(0.5, -165, 0.5, -80)
+card.BackgroundColor3 = BLACK
+card.BorderSizePixel = 0
+card.Parent = gui
+corner(card, 14)
+
+local cardBg = Instance.new("UIGradient")
+cardBg.Color = bg.Color
+cardBg.Rotation = 30
+cardBg.Parent = card
+table.insert(gradients, { g = cardBg, speed = 0.25 })
+
+local cardStroke = Instance.new("UIStroke")
+cardStroke.Thickness = 2
+cardStroke.Color = WHITE
+cardStroke.Parent = card
+shimmer(cardStroke, 0.6, 45)
+
+local lTitle = label(card, "Xorovx hub", 30, Enum.Font.GothamBold, WHITE,
+	UDim2.new(0, 0, 0, 18), UDim2.new(1, 0, 0, 40), Enum.TextXAlignment.Center)
+shimmer(lTitle, 0.8, 0)
+
+local lStatus = label(card, "Загрузка...", 14, Enum.Font.Code, Color3.fromRGB(170, 170, 170),
+	UDim2.new(0, 0, 0, 74), UDim2.new(1, 0, 0, 20), Enum.TextXAlignment.Center)
+
+local lBar = Instance.new("Frame")
+lBar.Size = UDim2.new(1, -50, 0, 8)
+lBar.Position = UDim2.new(0, 25, 0, 108)
+lBar.BackgroundColor3 = GRAY
+lBar.BorderSizePixel = 0
+lBar.Parent = card
+corner(lBar, 4)
+
+local lFill = Instance.new("Frame")
+lFill.Size = UDim2.new(0, 0, 1, 0)
+lFill.BackgroundColor3 = WHITE
+lFill.BorderSizePixel = 0
+lFill.Parent = lBar
+corner(lFill, 4)
+shimmer(lFill, 0.9, 0)
+
+local lPercent = label(card, "0%", 12, Enum.Font.Code, WHITE,
+	UDim2.new(0, 0, 0, 122), UDim2.new(1, 0, 0, 20), Enum.TextXAlignment.Center)
+
+local steps = {
+	{ "Инициализация...", 0.15 },
+	{ "Загрузка модулей...", 0.40 },
+	{ "Создание интерфейса...", 0.70 },
+	{ "Подключение функций...", 0.92 },
+	{ "Готово!", 1 },
+}
+
+local progress = 0
+for _, step in ipairs(steps) do
+	lStatus.Text = step[1]
+	while progress < step[2] do
+		progress = math.min(progress + 0.02, step[2])
+		lFill.Size = UDim2.new(progress, 0, 1, 0)
+		lPercent.Text = math.floor(progress * 100) .. "%"
+		task.wait(0.03)
+	end
+	task.wait(0.25)
+end
+
+TweenService:Create(card, TweenInfo.new(0.4), { GroupTransparency = 1 }):Play()
+task.wait(0.45)
+card:Destroy()
+
+main.Visible = true
+toggleBtn.Visible = true
